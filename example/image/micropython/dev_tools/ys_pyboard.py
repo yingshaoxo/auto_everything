@@ -434,17 +434,62 @@ def shell(pyb=None):
 
     print_help_function()
 
-    def mini_python():
+    def mini_python(code_file=None):
         print("")
-        pyb.exit_raw_repl()
+        if code_file == None:
+            pyb.exit_raw_repl()
+            background_ouput_threading = Thread(target=pyb.read_forever_and_print, args=[True])
+            background_ouput_threading.start()
+            while True:
+                command = input("").strip()
+                if command == "exit()":
+                    break
+                os.system("clear")
+                pyb.exec_without_wait(command, with_new_line_end=True)
+            background_ouput_threading.join()
+        else:
+            def re_launch_file():
+                pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
+                with open(code_file, "r") as f:
+                    code = f.read()
+                pyb.exec_without_wait("print('')\n" + code, with_new_line_end=False)
+            background_ouput_threading = Thread(target=pyb.read_forever_and_print, args=[True])
+            background_ouput_threading.start()
+            time.sleep(0.5)
+            re_launch_file()
+            while True:
+                command = input("").strip()
+                if command == "exit()":
+                    break
+                if command == "again":
+                    re_launch_file()
+                    continue
+                pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
+                os.system("clear")
+                pyb.exec_without_wait("print('')\n" + command, with_new_line_end=False)
+            background_ouput_threading.join()
+
+    def just_for_running_main_again():
+        print("")
+        def re_launch_file():
+            pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
+            pyb.exec_without_wait("from machine import soft_reset; soft_reset();", with_new_line_end=False)
+            time.sleep(1)
+            pyb.exec_without_wait("print('')\n" + "import main", with_new_line_end=False)
         background_ouput_threading = Thread(target=pyb.read_forever_and_print, args=[True])
         background_ouput_threading.start()
+        time.sleep(0.5)
+        re_launch_file()
         while True:
             command = input("").strip()
             if command == "exit()":
                 break
+            if command == "again":
+                re_launch_file()
+                continue
+            pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
             os.system("clear")
-            pyb.exec_without_wait(command, with_new_line_end=True)
+            pyb.exec_without_wait("print('')\n" + command, with_new_line_end=False)
         background_ouput_threading.join()
 
     while True:
@@ -452,11 +497,13 @@ def shell(pyb=None):
         if command == "help":
             print_help_function()
         elif command.startswith("run_main"):
-            pyb.exec_without_wait("import main")
+            just_for_running_main_again()
+            #pyb.exec_without_wait("import main")
         elif command.startswith("run"):
             file_path = get_file_path(command)
-            output = pyb.execfile(file_path)
-            print(output)
+            mini_python(code_file=file_path)
+            #output = pyb.execfile(file_path)
+            #print(output)
         elif command == "python":
             try:
                 mini_python()
