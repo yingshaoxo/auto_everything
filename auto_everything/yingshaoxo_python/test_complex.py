@@ -1,6 +1,8 @@
 print("\n\n\n1. test basic variable assignement")
 parent_variable = "parent"
 print(parent_variable)
+a_number = 0.886
+print(a_number)
 
 
 print("\n\n\n2. test function call")

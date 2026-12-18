@@ -1,5 +1,13 @@
 import json
 import os
+import sys
+
+
+def my_print(message="", end="\n", flush=False):
+    sys.stdout.write(str(message))
+    sys.stdout.write(end)
+    if flush == True:
+        sys.stdout.flush()
 
 
 class IO():
@@ -58,8 +66,12 @@ class IO():
         encoding
             utf-8 or ascii, ascii would be smaller for text storage
         """
-        with open(file_path, 'w', encoding=encoding, errors="ignore") as f:
-            f.write(content)
+        try:
+            with open(file_path, 'w', encoding=encoding, errors="ignore") as f:
+                f.write(content)
+        except Exception as e:
+            with open(file_path, 'w') as f:
+                f.write(content)
 
     def append(self, file_path, content):
         """
@@ -333,13 +345,13 @@ class Yingshaoxo_List():
             self.memory_slots_number = new_slots_number
             self._copy_old_items_to_new_items_based_on_memory_slots_number()
 
-    def print(self):
-        print("[", end="")
+    def print1(self):
+        my_print("[", end="")
         for i in range(self.length):
-            print(self.items[i], end="")
+            my_print(self.items[i], end="")
             if i != self.length - 1:
-                print(", ", end="")
-        print("]\n", end="")
+                my_print(", ", end="")
+        my_print("]\n", end="")
 
     def append(self, an_element):
         if self.length >= self.memory_slots_number:
@@ -562,7 +574,12 @@ class Yingshaoxo_Single_File_Dict():
         if type(text) == type(None):
             return "none_"
         elif type(text) == bytes:
-            return "bytes_"+"_".join([str(int(one)) for one in text])
+            try:
+                #python3
+                return "bytes_"+"_".join([str(int(one)) for one in text])
+            except Exception as e:
+                #python2
+                return "bytes_"+"_".join([str(ord(one)) for one in text])
         elif type(text) == str:
             #return "str_"+"_".join([str(int(ord(one))) for one in text])
             return "str_"+text.replace("\n","%0a").replace("=","%3d")
@@ -580,7 +597,12 @@ class Yingshaoxo_Single_File_Dict():
         elif text.startswith("bytes_"):
             text = text[6:]
             if len(text) != 0:
-                return bytes([int(one) for one in text.split("_")])
+                try:
+                    #python2
+                    return bytes(''.join([chr(int(one)) for one in text.split("_")]))
+                except Exception as e:
+                    #python3
+                    return bytes([int(one) for one in text.split("_")])
             else:
                 return b""
         elif text.startswith("str_"):
@@ -1234,14 +1256,14 @@ if __name__ == "__main__":
     """
     """
     a_list = Yingshaoxo_List()
-    a_list.print()
+    a_list.print1()
     a_list.append(1)
     a_list.append(2)
     a_list.append(3)
-    a_list.print()
+    a_list.print1()
     print(a_list.index(3))
     a_list.set(2,'hi')
-    a_list.print()
+    a_list.print1()
     a_list.delete(0)
     a_list.print()
     a_list.insert(0, 0)

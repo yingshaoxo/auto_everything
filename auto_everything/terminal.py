@@ -410,10 +410,14 @@ class Terminal:
                 while p.poll() is None:
                     if p.stdout is None:
                         break
-                    if p.stdout.readable():
+                    if "readable" in dir(p.stdout):
+                        if p.stdout.readable():
+                            char = p.stdout.read(1)
+                            result += char
+                            #my_print(char, end="", flush=True)
+                    else:
                         char = p.stdout.read(1)
                         result += char
-                        #my_print(char, end="", flush=True)
                     end_time = datetime.now()
                     if (end_time - start_time).seconds > timeout:
                         break
@@ -423,6 +427,7 @@ class Terminal:
                 self.kill_a_process_by_pid(p.pid)
                 raise KeyboardInterrupt
             except Exception as e:
+                #print(e)
                 self.__remove_temp_sh(temp_sh)
                 self.kill_a_process_by_pid(p.pid)
                 return str(e)
@@ -518,6 +523,7 @@ class Terminal:
             self.__remove_temp_sh(temp_sh)
             return result
         except Exception as e:
+            #print(e)
             self.__remove_temp_sh(temp_sh)
             return self._version2_of_run_command(old_c, timeout, cwd)
             return str(e)

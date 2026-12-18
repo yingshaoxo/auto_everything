@@ -373,7 +373,7 @@ git remote set-url --add --push origin {repo_url}
         data_list.sort(key=lambda item: (item["path"], item["type"], item["size"]))
 
         with open(saving_path, 'w', encoding="utf-8") as f:
-            f.write(json.dumps(data_list, indent=4))
+            f.write(json.dumps(data_list, indent=4, ensure_ascii=False))
         print("fake backup is done, it is in: {saving_path}".format(saving_path=saving_path))
 
     def fake_storage_recover(self, storage_tree_json_file=None):

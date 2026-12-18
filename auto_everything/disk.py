@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 #from __future__ import annotations
 #from typing import Any, Iterable, List, Tuple
 
@@ -13,7 +14,11 @@ import sys
 import base64
 import datetime
 import shutil
-from io import BytesIO
+try:
+    from io import BytesIO
+except Exception as e:
+    print(e)
+    print("without bytesio will have error")
 
 #from dataclasses import dataclass
 import tempfile
@@ -138,7 +143,11 @@ if sys.version_info[0] == 3 and sys.version_info[1] <= 4:
         def stat(self):
             return os.stat(self.path)
 else:
-    from pathlib import Path
+    try:
+        from pathlib import Path
+    except Exception as e:
+        print(e)
+        print("without pathlib will have not error")
 
 
 def remove_suffix(input_string, suffix):
