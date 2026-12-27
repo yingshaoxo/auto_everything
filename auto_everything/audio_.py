@@ -412,6 +412,11 @@ class Audio():
 
         return self
 
+    def normalize(self):
+        # turn small volume audio into normal volume audio
+        self.range_map(-32767, 32767, -32767, 32767, loudness_match=True)
+        return self
+
     def resize(self, new_audio_length_in_seconds, keep_pitch=False):
         """
         keep_pitch: bool
@@ -1164,6 +1169,34 @@ class Audio():
                 index += 1
             wave_frequency_list.append(count_wave)
         return wave_frequency_list
+
+    def count_sound_part(self, threshold=0.1, kernel_in_second=0.1):
+        # works very good for no noise audio
+        audio_data = self.raw_data[0]
+        one_channel_length = len(audio_data)
+        max_volume = max(abs(x) for x in audio_data)
+        threshold = int(max_volume * threshold)
+        kernel = int(self.sample_rate*kernel_in_second) #1/10 second
+        a_state = False
+        counting = 0
+        index = 0
+        while True:
+            signal = audio_data[index]
+            end_index = index + kernel
+            if end_index < one_channel_length:
+                raw_range_data = audio_data[index: end_index]
+                range_data = [abs(one) for one in raw_range_data]
+                average_value = sum(range_data) / len(range_data)
+                if average_value > threshold:
+                    a_state = True
+                else:
+                    if a_state == True:
+                        a_state = False
+                        counting += 1
+            index += 1
+            if index >= one_channel_length:
+                break
+        return counting
 
     def _fake_resize(self, x_size, y_size=None, adds=1327):
         if x_size != None:

@@ -1195,6 +1195,8 @@ def process_code(variable_dict, text_code, code_type="normal"):
     return Python_Element_Instance()
 
 def run_python_code(code):
+    # consider use file stream directly, because the micro_controller do not have enough space in memory
+    # or make a fake memory file that seems are string but do operations directly in disk
     return process_code(global_variable_dict, code)
 
 def inject_global_functions(a_function_dict):
