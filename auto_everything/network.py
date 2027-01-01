@@ -1,11 +1,10 @@
-from typing import Any
-
 import ipaddress
 from pathlib import Path
 import os
 import http.client as httplib
 from urllib import request
 import json
+import socket
 
 from auto_everything.disk import Disk
 from auto_everything.base import Terminal, OS
@@ -13,6 +12,40 @@ from auto_everything.base import Terminal, OS
 t = Terminal(debug=False)
 os_ = OS()
 disk = Disk()
+
+
+class UDP_Server:
+    def __init__(self, host="0.0.0.0", port=19898):
+        self.host = host
+        self.port = port
+        self.socket_object = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket_object.bind((self.host, self.port))
+    
+    def receive(self, length=1024):
+        data, address = self.socket_object.recvfrom(length)
+        return data, address
+
+    def send(self, address, data):
+        # after receive, you can send back
+        self.socket_object.sendto(data, address)
+
+    def close(self):
+        self.socket_object.close()
+
+
+class UDP_Client:
+    def __init__(self, host="127.0.0.1", port=6998):
+        self.socket_object = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    def send(self, host, port, data):
+        self.socket_object.sendto(data, (host, port))
+
+    def receive(self, length=1024):
+        # after send, you can receive data from server
+        return self.socket_object.recvfrom(length)
+
+    def close(self):
+        self.socket_object.close()
 
 
 class Network:
@@ -23,7 +56,7 @@ class Network:
     def __init__(self):
         pass
 
-    def ip_port_forward(self, from_ip_port: str, to_ip_port: str):
+    def ip_port_forward(self, from_ip_port, to_ip_port):
         """
         from_ip_port: string
             It is something like this: 127.0.0.1:2222
@@ -35,7 +68,7 @@ class Network:
         import socket
         import threading
 
-        def handle(buffer: Any, direction: Any, src_address: Any, src_port: Any, dst_address: Any, dst_port: Any):
+        def handle(buffer, direction, src_address, src_port, dst_address, dst_port):
             '''
             intercept the data flows between local port and the target port
             '''
@@ -45,7 +78,7 @@ class Network:
             #     print(f"{src_address, src_port} <- {dst_address, dst_port} {len(buffer)} bytes")
             return buffer
 
-        def transfer(src: Any, dst: Any, direction: Any):
+        def transfer(src, dst, direction):
             src_address, src_port = src.getsockname()
             dst_address, dst_port = dst.getsockname()
             while True:
@@ -61,7 +94,7 @@ class Network:
             # logging.warning(f"Closing connect {dst_address, dst_port}! ")
             dst.close()
 
-        def server(local_host: Any, local_port: Any, remote_host: Any, remote_port: Any):
+        def server(local_host, local_port, remote_host, remote_port):
             server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             server_socket.bind((local_host, local_port))
@@ -87,7 +120,7 @@ class Network:
         to_ = to_ip_port.split(":")
         server(local_host=from_[0], local_port=int(from_[1]), remote_host=to_[0], remote_port=int(to_[1]))
 
-    def _ip_port_forward_by_using_a_socket_file(self, socket_file_path: str, to_ip_port: str):
+    def _ip_port_forward_by_using_a_socket_file(self, socket_file_path, to_ip_port):
         """
         socket_file_path: string
             a socket file like /tmp/message.socket
@@ -104,13 +137,13 @@ class Network:
         if (os.path.exists(socket_file_path)):
             os.remove(socket_file_path)
 
-        def handle(buffer: Any, direction: Any, src_address: Any, src_port: Any, dst_address: Any, dst_port: Any):
+        def handle(buffer, direction, src_address, src_port, dst_address, dst_port):
             '''
             intercept the data flows between local port and the target port
             '''
             return buffer
 
-        def transfer(src: Any, dst: Any, direction: Any):
+        def transfer(src, dst, direction):
             error = None
             try:
                 src_address, src_port = src.getsockname()
@@ -132,7 +165,7 @@ class Network:
             src.close()
             dst.close()
 
-        def server(socket_file_path: str, remote_host: Any, remote_port: Any):
+        def server(socket_file_path, remote_host, remote_port):
             server_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             server_socket.bind(socket_file_path)
@@ -152,7 +185,7 @@ class Network:
         to_ = to_ip_port.split(":")
         server(socket_file_path=socket_file_path, remote_host=to_[0], remote_port=int(to_[1]))
 
-    def available(self, timeout: int = 1):
+    def available(self, timeout = 1):
         conn = httplib.HTTPConnection("www.google.com", timeout=timeout)
         try:
             conn.request("HEAD", "/")
@@ -162,7 +195,7 @@ class Network:
             conn.close()
             return False
 
-    def download(self, url: str, target: str, size: str = "0B") -> bool:
+    def download(self, url, target, size = "0B"):
         """
         Download a file from internet.
 
@@ -194,14 +227,14 @@ class Network:
             "B",
             "KB",
             "MB",
-        ], f"number={number}, unit={unit}\nsize error, it should be 700B, 5KB, 40MB and so on."
+        ], "number={number}, unit={unit}\nsize error, it should be 700B, 5KB, 40MB and so on.".format(number=number, unit=unit)
         the_file_size = disk.get_file_size(target, unit)
         if the_file_size != None and the_file_size > number:
             return True
         else:
             return False
 
-    def get_mail_exchanger_record_by_using_base_domain_url(self, url: str) -> tuple[list[str], list[str]]:
+    def get_mail_exchanger_record_by_using_base_domain_url(self, url):
         """
         Get mx record list by using a base domain.
 
@@ -218,12 +251,12 @@ class Network:
         url = url.removeprefix("http://")
         url = url.removeprefix("https://")
         url = url.removesuffix("/")
-        result = t.run_command(f"dig {url} mx +short")
+        result = t.run_command("dig {url} mx +short".format(url=url))
         result_list1 = [one.split(" ")[1] for one in result.strip().split("\n") if one.strip() != ""]
         result_list2 = [one.split(" ")[1]+url for one in result.strip().split("\n") if one.strip() != ""]
         return result_list1, result_list2
 
-    def get_domain_to_ip_record_by_using_domain_url(self, url: str) -> list[str]:
+    def get_domain_to_ip_record_by_using_domain_url(self, url):
         """
         Get IP address list by using a domain url.
 
@@ -239,10 +272,10 @@ class Network:
         url = url.removeprefix("http://")
         url = url.removeprefix("https://")
         url = url.removesuffix("/")
-        result = t.run_command(f"dig {url} a +short")
+        result = t.run_command("dig {url} a +short".format(url=url))
         return [one.strip() for one in result.strip().split("\n") if one.strip() != ""]
 
-    def get_text_record_by_using_domain_url(self, url: str) -> list[str]:
+    def get_text_record_by_using_domain_url(self, url):
         """
         Get text record list by using a domain url.
 
@@ -258,10 +291,10 @@ class Network:
         url = url.removeprefix("http://")
         url = url.removeprefix("https://")
         url = url.removesuffix("/")
-        result = t.run_command(f"dig {url} txt +short")
+        result = t.run_command("dig {url} txt +short".format(url=url))
         return [one.strip('" \n') for one in result.strip().split("\n") if one.strip('" \n') != ""]
 
-    def check_if_an_ip_in_an_ip_network(self, ip: str, ip_network: str) -> bool:
+    def check_if_an_ip_in_an_ip_network(self, ip, ip_network):
         """
         check_if_an_ip_in_an_ip_network
 
@@ -280,7 +313,7 @@ class Network:
         a_network = ipaddress.ip_network(ip_network)
         return an_address in a_network
 
-    def send_a_get_request(self, url: str, headers: dict | None=None, return_bytes: bool = False) -> str | bytes:
+    def send_a_get_request(self, url, headers=None, return_bytes=False):
         a_request = request.Request(url, method="GET")
         if headers != None:
             for key, value in headers.items():
@@ -292,7 +325,7 @@ class Network:
         else:
             return content.decode("utf-8", errors="ignore")
 
-    def send_a_post(self, url: str, data: dict, headers: dict | None=None) -> str:
+    def send_a_post(self, url, data, headers=None):
         a_request = request.Request(url, method="POST")
         a_request.add_header('Content-Type', 'application/json')
         if headers != None:

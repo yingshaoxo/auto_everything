@@ -32,6 +32,7 @@ This script can also be run directly.  To execute a local script, use:
 import time
 import os
 from threading import Thread
+import sys
 
 
 class Pyboard:
@@ -168,6 +169,30 @@ print(os.listdir("{folder_path}"))
             self.exec("w(" + repr(chunk) + ")")
             data = data[len(chunk) :]
         self.exec("f.close()\nprint('done')")
+
+    def fs_readfile(self, dest, chunk_size=256):
+        all_data = "["
+        self.exec("""
+def d(f):
+    print([one for one in f.read({size})])
+        """.format(size=chunk_size))
+        self.exec("f=open('%s','rb')\n" % dest)
+        while True:
+            data = self.exec("d(f)")
+            if b"[" not in data:
+                break
+            if b"[]" in data:
+                break
+            data = data[1:-4]
+            data = data.decode("utf-8")
+            #print(data)
+            if data == "":
+                break
+            all_data += data + ", "
+        self.exec("f.close()\nprint('done')")
+        all_data += "]"
+        all_data = bytes(eval(all_data))
+        return all_data
 
     def upload_file(self, source_file_path, target_file_path):
         if not os.path.exists(source_file_path):
@@ -404,16 +429,44 @@ def run_test_for_pyboard():
     pyb.exit_raw_repl()
     pyb.close()
 
+def get_file_path(input_text):
+    _, file_path = input_text.split(" ")
+    file_path = file_path.strip("'\"")
+    return file_path
+
+def just_for_running_main_again(pyb, software_name="main"):
+    pyb.exit_raw_repl()
+    print("")
+    def re_launch_file():
+        pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
+        pyb.exec_without_wait("from machine import soft_reset; soft_reset();", with_new_line_end=True)
+        os.system("clear")
+        time.sleep(1)
+        pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
+        os.system("clear")
+        time.sleep(1)
+        pyb.exec_without_wait("import {}".format(software_name), with_new_line_end=True)
+    background_ouput_threading = Thread(target=pyb.read_forever_and_print, args=[True])
+    background_ouput_threading.start()
+    time.sleep(0.5)
+    re_launch_file()
+    while True:
+        command = input("").strip()
+        if command == "exit()":
+            break
+        if command == "again" or command == "r":
+            re_launch_file()
+            continue
+        pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
+        os.system("clear")
+        pyb.exec_without_wait(command, with_new_line_end=True)
+    background_ouput_threading.join()
+
 def shell(pyb=None):
     if pyb == None:
         dev_device_id = '/dev/ttyACM0'
         pyb = Pyboard(dev_device_id)
     pyb.enter_raw_repl()
-
-    def get_file_path(input_text):
-        _, file_path = input_text.split(" ")
-        file_path = file_path.strip("'\"")
-        return file_path
 
     def print_help_function():
         print("""
@@ -426,6 +479,7 @@ def shell(pyb=None):
 
     sync: sync current folder file into pyboard
     upload "*.py": upload a file to pyboard
+    download "*.py": download a file to computer
     delete "*.py": delete a file in pyboard
     rsync: sync current folder changed file into pyboard
 
@@ -469,35 +523,13 @@ def shell(pyb=None):
                 pyb.exec_without_wait("print('')\n" + command, with_new_line_end=False)
             background_ouput_threading.join()
 
-    def just_for_running_main_again():
-        print("")
-        def re_launch_file():
-            pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
-            pyb.exec_without_wait("from machine import soft_reset; soft_reset();", with_new_line_end=False)
-            time.sleep(1)
-            pyb.exec_without_wait("print('')\n" + "import main", with_new_line_end=False)
-        background_ouput_threading = Thread(target=pyb.read_forever_and_print, args=[True])
-        background_ouput_threading.start()
-        time.sleep(0.5)
-        re_launch_file()
-        while True:
-            command = input("").strip()
-            if command == "exit()":
-                break
-            if command == "again":
-                re_launch_file()
-                continue
-            pyb.serial.write(b'\r\x03') # ctrl-C: interrupt any running program
-            os.system("clear")
-            pyb.exec_without_wait("print('')\n" + command, with_new_line_end=False)
-        background_ouput_threading.join()
 
     while True:
         command = input("\nyour command (help): ").strip()
         if command == "help":
             print_help_function()
         elif command.startswith("run_main"):
-            just_for_running_main_again()
+            just_for_running_main_again(pyb=pyb)
             #pyb.exec_without_wait("import main")
         elif command.startswith("run"):
             file_path = get_file_path(command)
@@ -509,6 +541,7 @@ def shell(pyb=None):
                 mini_python()
             except KeyboardInterrupt:
                 pyb = Pyboard(dev_device_id)
+                pyb.enter_raw_repl()
                 print_help_function()
         elif command == "list" or command == "ls":
             print(pyb.list_files_and_folders("."))
@@ -529,6 +562,12 @@ with open("{name}", "r") as f:
             file_path = get_file_path(command)
             pyb.upload_file(file_path, file_path)
             print("done")
+        elif command.startswith("download "):
+            file_path = get_file_path(command)
+            file_data = pyb.fs_readfile(file_path, chunk_size=4096)
+            with open(file_path, "wb") as f:
+                f.write(file_data)
+            print("done")
         elif command.startswith("delete "):
             file_path = get_file_path(command)
             pyb.delete_file_or_folder(file_path)
@@ -542,6 +581,25 @@ if __name__ == "__main__":
     #from auto_everything.python import Python
     #py = Python()
     #py.fire2(Pyboard)
+
+    if (len(sys.argv) == 2):
+        device_id = "/dev/ttyACM0"
+        while True:
+            try:
+                pyb = Pyboard(device_id)
+                break
+            except Exception as e:
+                print(e)
+        pyb.enter_raw_repl()
+        file_path = sys.argv[1]
+        if file_path.endswith(".py"):
+            software_name = file_path[:-3].strip("./")
+            file_path = get_file_path("upload "+file_path)
+            # upload a file
+            pyb.upload_file(file_path, file_path)
+            # run a file to see debug information
+            just_for_running_main_again(pyb=pyb, software_name=software_name)
+            exit()
 
     shell()
 

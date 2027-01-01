@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Notes from yingshaoxo:
 
@@ -214,6 +215,71 @@ class Audio():
         if extreme == True:
             audio = audio.range_map(-32767, 32767, 0, 1024, loudness_match=False)
         return audio
+
+    def get_average_volume(self, some_data=None):
+        if some_data != None:
+            audio_data = some_data
+        else:
+            audio_data = self.raw_data[0]
+        the_sum = 0
+        for signal in audio_data:
+            the_sum += abs(signal)
+        average_volume = the_sum / len(audio_data)
+        return average_volume
+
+    def get_sound_part_list(self):
+        # "you you you" -> ["you", "you", "you"]
+        a_audio = self.get_simplified_audio()
+        a_audio = a_audio.normalize()
+        try:
+            from auto_everything.additional.reduce_noise_fft_module import my_reduce_noise_function
+            a_audio.raw_data[0] = my_reduce_noise_function(a_audio.raw_data[0])
+            a_audio = a_audio.reduce_noise_by_subtraction(use_global_value=True, global_value=0.002)
+        except Exception as e:
+            pass
+        audio_data = a_audio.raw_data[0]
+        temp_start_index = -1
+        a_audio_part_list = []
+        one_channel_length = len(audio_data)
+        max_volume = max(abs(x) for x in audio_data)
+        threshold = int(max_volume * 0.1)
+        kernel = 1000 #1/10 second
+        a_state = False
+        counting = 0
+        index = 0
+        while True:
+            signal = audio_data[index]
+            end_index = index + kernel
+            if end_index < one_channel_length:
+                raw_range_data = audio_data[index: end_index]
+                range_data = [abs(one) for one in raw_range_data]
+                average_value = sum(range_data) / len(range_data)
+                if average_value > threshold:
+                    a_state = True
+                    if temp_start_index == -1:
+                        temp_start_index = index
+                else:
+                    if a_state == True:
+                        a_state = False
+                        counting += 1
+                        end_index = min(index+int(kernel/2), one_channel_length)
+                        a_audio_part_list.append([temp_start_index, end_index])
+                        temp_start_index = -1
+                        index = end_index - 1
+            index += 1
+            if index >= one_channel_length:
+                break
+        part_list = []
+        for one_part in a_audio_part_list:
+            start, end = one_part
+            part_audio = audio_data[start:end]
+            real_part_audio = Audio()
+            real_part_audio.set_raw_data([part_audio], 8000)
+            real_part_audio = real_part_audio.normalize()
+            real_part_audio = real_part_audio.remove_silence_head_and_tail(gate=0.08)
+            real_part_audio.raw_data[0] = [min(32767, max(-32767, signal)) for signal in real_part_audio.raw_data[0]]
+            part_list.append(real_part_audio)
+        return part_list
 
     def get_extreme_simplified_audio(self, sample_rate=8000, max_signal_value=9, raw=False):
         """
@@ -626,45 +692,6 @@ class Audio():
         Another way is to use OBS noise reducing tech, rnn noise
         Maybe cubic smoothing splines also works
         """
-        ratio = 1 - ratio
-        signal_dict = {}
-
-        channels_number, one_channel_length = self.get_shape()
-        for channel_index in range(channels_number):
-            for index in range(one_channel_length):
-                signal = self.raw_data[channel_index][index]
-                if signal in signal_dict:
-                    signal_dict[signal] += 1
-                else:
-                    signal_dict[signal] = 1
-
-        signal_item_list = list(signal_dict.items())
-        signal_item_list.sort(key=lambda x: -x[1])
-        remain_number = int(ratio * len(signal_item_list))
-        remain_signal_item_list = signal_item_list[:remain_number]
-        new_signal_dict = {}
-        for key, value in remain_signal_item_list:
-            new_signal_dict[key] = 0
-
-        cache_dict = {}
-        for channel_index in range(channels_number):
-            for index in range(one_channel_length):
-                signal = self.raw_data[channel_index][index]
-                if signal in new_signal_dict:
-                    pass
-                else:
-                    if signal not in cache_dict:
-                        min_distance = 999999
-                        target_signal = 0
-                        for one in new_signal_dict.keys():
-                            distance = abs(one - signal)
-                            if distance < min_distance:
-                                min_distance = distance
-                                target_signal = one
-                        cache_dict[signal] = target_signal
-                    else:
-                        target_signal = cache_dict[signal]
-                    self.raw_data[channel_index][index] = target_signal
         return self
 
     def reduce_noise_by_value(self, noise_audio=None, reducing_factor=0.5, kernel=1):
@@ -674,29 +701,6 @@ class Audio():
 
         Just like adobe audition, you can filter out those noise by give a a list of noise sample data
         """
-        a_audio = self.copy()
-
-        noise_raw_data = noise_audio.raw_data[0]
-        noise_data_dict = {}
-        for one in noise_raw_data:
-            noise_data_dict[one] = 0
-
-        channels_number, one_channel_length = a_audio.get_shape()
-        for channel_index in range(channels_number):
-            new_data_list = a_audio.raw_data[channel_index].copy()
-            for index in range(one_channel_length):
-                signal = a_audio.raw_data[channel_index][index]
-                if signal in noise_data_dict:
-                    new_value = round(signal * reducing_factor)
-                    a_audio.raw_data[channel_index][index] = new_value
-                    if kernel > 0:
-                        for i in range(index-kernel, index+kernel):
-                            if i>=0 and i < one_channel_length:
-                                new_data_list[i] = new_value
-            if kernel > 0:
-                a_audio.raw_data[channel_index] = new_data_list
-
-        self.raw_data = a_audio.raw_data
         return self
 
     def reduce_noise_by_subtraction(self, noise_audio=None, threshold=None, use_first_x_second_noise=0.048, ratio=6, use_global_value=False, global_value=0.2):
@@ -1012,7 +1016,7 @@ class Audio():
 
         return similarity
 
-    def to_hash(self, second_version=True, seconds=3, hash_length=12):
+    def to_hash(self, second_version=False, seconds=3, hash_length=24):
         """
         seconds: int
             for keyword sound, such as "play", seconds = 3
@@ -1116,18 +1120,9 @@ class Audio():
         a_audio = a_audio.copy().resize(seconds)
 
         ## global frequency in [0, 4000] HZ
-        sub_list_length_in_second = 1
-        max_frequency_value = sub_list_length_in_second / (1 / 4000)
-        frequency_dict = a_audio.copy().split_audio_by_frequency(audio_numbers=3, just_return_frequency_info_dict=True, sub_list_length_in_second=sub_list_length_in_second, raw_data=True)
-        frequency_text_1 = "".join(["{:01d}".format(min(int(one / max_frequency_value * 10), 9)) for one in frequency_dict.values()])
-
-        # relative frequency
-        frequency_dict = a_audio.copy().split_audio_by_frequency(audio_numbers=3, just_return_frequency_info_dict=True, sub_list_length_in_second=0.2, raw_data=False)
-        frequency_text_2 = "".join(["{:01d}".format(min(int(one * 9), 9)) for one in frequency_dict.values()])
-
-        final_hash = resize_text(frequency_text_1, int(len(frequency_text_2)*0.2)) + frequency_text_2
-        final_hash = resize_text(final_hash, hash_length)
-        return final_hash
+        frequency_list = self.get_simple_frequency_list(sample_rate=self.sample_rate, part_time_in_ms=200)
+        final_hash = "_".join([str(int(one/40)) for one in frequency_list])
+        return final_hash[:hash_length]
 
     def get_simple_frequency_list(self, sample_rate=8000, part_time_in_ms=100):
         part_length = int(sample_rate * (part_time_in_ms/1000))
@@ -1142,7 +1137,6 @@ class Audio():
                 bytes_list.append(signal)
 
         part_list = []
-        #for i in range(0, len(bytes_list), int(part_length/2)):
         for i in range(0, len(bytes_list), part_length):
             part_list.append(bytes_list[i: i+part_length])
         part_list = part_list[:-1]
@@ -1169,6 +1163,27 @@ class Audio():
                 index += 1
             wave_frequency_list.append(count_wave)
         return wave_frequency_list
+
+    def get_frequency_list(self, kernel=1000):
+        from auto_everything.additional.reduce_noise_fft_module import my_get_main_frequency_function
+        audio_data = self.raw_data[0]
+        one_channel_length = len(audio_data)
+        kernel = kernel #1/10 second for 8k/s
+        index = 0
+        result_list = []
+        while True:
+            signal = audio_data[index]
+            end_index = index + kernel
+            if end_index < one_channel_length:
+                raw_range_data = audio_data[index: end_index]
+                if len(raw_range_data) > 0:
+                    the_frequency = my_get_main_frequency_function(raw_range_data)
+                    result_list.append(the_frequency)
+                    index += kernel
+            index += 1
+            if index >= one_channel_length:
+                break
+        return result_list
 
     def count_sound_part(self, threshold=0.1, kernel_in_second=0.1):
         # works very good for no noise audio
@@ -1197,6 +1212,53 @@ class Audio():
             if index >= one_channel_length:
                 break
         return counting
+
+    def get_yingshaoxo_audio_feature_list(self, kernel=200, use_volume_feature=False):
+        """
+        做语音识别算法有一个很简单的判别方法: 对着麦克风说"你 你 你"，三次"你"中间有停顿。如此一来你可以发现你的算法有没有识别到3个声音片段。然后你可以发现你的特征hash提取算法是不是有用。如果得到的三个字符串不一样，就说明你写错了。调整正确后就可以拿来识别钢琴音了。
+
+        人的语音识别是和思维绑定的，外国人对你讲话你是听不懂的。所以只达到关键词级别的语音识别就可以了。录一次音，用机器speaker重复测试。虽然是同一个词，人的嘴巴每次都发出不同的声音。
+
+        大而化之的音频字母识别: [全局频率，上下之上频率，上下之下频率，上下之上相对音量，上下之下相对音量，上中下之上频率，上中下之中频率，上中下之下频率，上中下之上音量，上中下之中音量，上中下之下音量，上部分频率相对高还是低，下部分频率相对高还是低，上部分音量相对高还是低，下部分音量相对高还是低]，这已经是最简单的feature list了。
+
+        简单讲，一直加feature过滤，直到分类正确率100%为止。一个人的语音比较好处理。
+        """
+        temp_audio = self
+        feature_1_list = self.get_frequency_list(kernel=kernel)
+        #feature_1_list = temp_audio.get_simple_frequency_list(part_time_in_ms=10)
+        average_value = sum(feature_1_list)/len(feature_1_list)
+        feature_1_list = [1 if one>average_value else 0 for one in feature_1_list]
+        if use_volume_feature == True:
+            feature_2_list = []
+            audio_data = temp_audio.raw_data[0]
+            one_channel_length = len(audio_data)
+            index = 0
+            while True:
+                signal = audio_data[index]
+                end_index = index + kernel
+                if end_index < one_channel_length:
+                    raw_range_data = audio_data[index: end_index]
+                    range_data = [abs(one) for one in raw_range_data]
+                    average_value = sum(range_data) / len(range_data)
+                    feature_2_list.append(average_value)
+                    index += kernel
+                index += 1
+                if index >= one_channel_length:
+                    break
+            average_value = sum(feature_2_list)/len(feature_2_list)
+            feature_2_list = [1 if one>average_value else 0 for one in feature_2_list]
+            return feature_1_list + feature_2_list
+        else:
+            return feature_1_list
+
+    def get_cosine_similarity(self, a, b):
+        # receive 2 number list
+        # return more close to 1, more similar
+        import math
+        dot = sum(p * q for p, q in zip(a, b))
+        na = math.sqrt(sum(p * p for p in a))
+        nb = math.sqrt(sum(q * q for q in b))
+        return dot / (na * nb + 1e-12)
 
     def _fake_resize(self, x_size, y_size=None, adds=1327):
         if x_size != None:
